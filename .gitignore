@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+ANTS.app
+*.xcuserstate
+.DS_Store
+miner.log
+xmrig.json
+settings.json
