@@ -1,14 +1,35 @@
 import Foundation
 
-public func parseHashrate(from line: String) -> Double? {
-    let pattern = #"speed\s+10s/60s/15m\s+([0-9]+(?:\.[0-9]+)?)"#
+public enum SpeedSample: Equatable {
+    case rate(Double)
+    case unavailable
+}
+
+public func parseSpeed(from line: String) -> SpeedSample? {
+    let pattern = #"speed\s+10s/60s/15m\s+(\S+)\s+\S+\s+\S+\s+(MH/s|H/s)"#
     guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
     let range = NSRange(line.startIndex..<line.endIndex, in: line)
     guard let match = regex.firstMatch(in: line, range: range),
-          match.numberOfRanges > 1,
-          let capture = Range(match.range(at: 1), in: line)
+          match.numberOfRanges > 2,
+          let tokenRange = Range(match.range(at: 1), in: line),
+          let unitRange = Range(match.range(at: 2), in: line)
     else { return nil }
-    return Double(line[capture])
+    let token = String(line[tokenRange])
+    if token.lowercased() == "n/a" {
+        return .unavailable
+    }
+    guard var value = Double(token), value.isFinite, value >= 0 else { return nil }
+    if line[unitRange] == "MH/s" {
+        value *= 1_000_000
+    }
+    return .rate(value)
+}
+
+public func parseHashrate(from line: String) -> Double? {
+    if case .rate(let value) = parseSpeed(from: line) {
+        return value
+    }
+    return nil
 }
 
 public func formatHashrate(_ hashesPerSecond: Double) -> String {

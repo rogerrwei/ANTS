@@ -57,4 +57,4 @@ swift test
 
 ## What it will not do
 
-The icon stays in the menu bar whenever ANTS is running. It does not hide, and it does not open at login unless you turn that on. Stop turns mining off. Quit closes the app and stops XMRig, and the next time you open ANTS it remembers whether it was on. If you force-quit ANTS from Activity Monitor, quit `xmrig` there too.
+The icon stays in the menu bar whenever ANTS is running. It does not hide, and it does not open at login unless you turn that on. Stop turns mining off. Quit closes the app and stops XMRig. The next time you open ANTS it remembers Stop, unless Start automatically is on, in which case it turns on again. If you force-quit ANTS from Activity Monitor, quit `xmrig` there too.

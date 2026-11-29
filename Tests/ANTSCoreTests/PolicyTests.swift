@@ -52,7 +52,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertFalse(back.mine)
         XCTAssertEqual(back.reason, .away(idle: 0))
         XCTAssertEqual(
-            StatusCopy.line(decision: back, floor: 20, hashrate: nil),
+            StatusCopy.line(decision: back, floor: 20, hashrate: nil, onlyWhenAway: true),
             "You're back. Mining starts after 2 quiet minutes."
         )
     }
@@ -99,7 +99,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(stopped.reason, .battery(percent: 20))
         XCTAssertTrue(stopped.batteryHoldLatched)
         XCTAssertEqual(
-            StatusCopy.line(decision: stopped, floor: 20, hashrate: nil),
+            StatusCopy.line(decision: stopped, floor: 20, hashrate: nil, onlyWhenAway: false),
             "Paused. Battery is 20%. It starts again on power, or at 23%."
         )
 
@@ -116,6 +116,36 @@ final class PolicyTests: XCTestCase {
         )
         XCTAssertTrue(released.mine)
         XCTAssertFalse(released.batteryHoldLatched)
+    }
+
+    func testUnknownPowerKeepsTheBatteryHold() {
+        let unknown = Policy.decide(
+            settings: armed(away: false),
+            snapshot: snapshot(power: .unknown, latched: true)
+        )
+        XCTAssertFalse(unknown.mine)
+        XCTAssertEqual(unknown.reason, .powerUnknown)
+        XCTAssertTrue(unknown.batteryHoldLatched)
+
+        let stillHeld = Policy.decide(
+            settings: armed(away: false),
+            snapshot: snapshot(power: .battery(percent: 21), latched: unknown.batteryHoldLatched)
+        )
+        XCTAssertFalse(stillHeld.mine)
+        XCTAssertEqual(stillHeld.reason, .battery(percent: 21))
+        XCTAssertTrue(stillHeld.batteryHoldLatched)
+    }
+
+    func testAwayModeDoesNotPromiseMiningWhenTheBatteryHoldClears() {
+        let stopped = Policy.decide(
+            settings: armed(away: true),
+            snapshot: snapshot(idle: 0, power: .battery(percent: 15))
+        )
+        XCTAssertEqual(stopped.reason, .battery(percent: 15))
+        let line = StatusCopy.line(decision: stopped, floor: 20, hashrate: nil, onlyWhenAway: true)
+        XCTAssertEqual(line, "Paused. Battery is 15%. The hold clears on power, or at 23%.")
+        XCTAssertFalse(line.contains("starts again"))
+        XCTAssertEqual(batteryResumePercent(floor: 5), 13)
     }
 
     func testPluggingInClearsTheBatteryHold() {
@@ -187,7 +217,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(decision.threads, 2)
         XCTAssertEqual(decision.cores, 8)
         XCTAssertEqual(
-            StatusCopy.line(decision: decision, floor: 20, hashrate: "1.20 kH/s"),
+            StatusCopy.line(decision: decision, floor: 20, hashrate: "1.20 kH/s", onlyWhenAway: false),
             "Mining · 2 of 8 cores · 1.20 kH/s"
         )
     }
@@ -198,11 +228,11 @@ final class PolicyTests: XCTestCase {
             snapshot: snapshot(power: .battery(percent: 80))
         )
         XCTAssertEqual(
-            StatusCopy.line(decision: decision, floor: 20, hashrate: nil),
+            StatusCopy.line(decision: decision, floor: 20, hashrate: nil, onlyWhenAway: false),
             "Starting · 2 of 8 cores."
         )
         XCTAssertEqual(
-            StatusCopy.line(decision: decision, floor: 20, hashrate: "400 H/s"),
+            StatusCopy.line(decision: decision, floor: 20, hashrate: "400 H/s", onlyWhenAway: false),
             "Mining on battery · 2 of 8 cores · 400 H/s"
         )
     }

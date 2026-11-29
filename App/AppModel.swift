@@ -64,13 +64,12 @@ final class AppModel: ObservableObject {
             self.lastCrashLine = errorLine
             self.publish()
         }
-        if settings.startAutomatically {
-            applyLoginItem()
-        }
+        applyLoginItem()
         tick()
     }
 
     func tick() {
+        guard !didShutdown else { return }
         let snapshot = currentSnapshot()
         decision = Policy.decide(settings: settings, snapshot: snapshot)
         batteryHoldLatched = decision.batteryHoldLatched
@@ -81,7 +80,7 @@ final class AppModel: ObservableObject {
             hasBattery = true
         }
         syncMiner()
-        if miner.hashrate != nil {
+        if miner.isRunning, !miner.isPaused, miner.hashrate != nil {
             failures = 0
             lastCrashLine = nil
             nextSpawn = .distantPast
@@ -151,9 +150,7 @@ final class AppModel: ObservableObject {
     func commitDrafts() {
         settings.address = addressDraft
         settings.pool = poolDraft
-        settings.cpuPercent = cpuDraft
         settings = settings.sanitized()
-        cpuDraft = settings.cpuPercent
         addressDraft = settings.address
         poolDraft = settings.pool
         save()
@@ -163,7 +160,7 @@ final class AppModel: ObservableObject {
         guard !didShutdown else { return }
         didShutdown = true
         commitDrafts()
-        miner.stop()
+        miner.stopAndWait()
         if let awake {
             ProcessInfo.processInfo.endActivity(awake)
             self.awake = nil
@@ -232,7 +229,8 @@ final class AppModel: ObservableObject {
             statusLine = StatusCopy.line(
                 decision: decision,
                 floor: settings.batteryFloor,
-                hashrate: rate
+                hashrate: rate,
+                onlyWhenAway: settings.onlyWhenAway
             )
         }
     }
@@ -270,7 +268,7 @@ final class AppModel: ObservableObject {
         let service = SMAppService.mainApp
         do {
             if settings.startAutomatically {
-                if service.status != .enabled {
+                if service.status == .notRegistered {
                     try service.register()
                 }
             } else if service.status == .enabled || service.status == .requiresApproval {

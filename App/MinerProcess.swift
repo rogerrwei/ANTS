@@ -22,6 +22,7 @@ final class MinerProcess {
     private var stderrBuffer = ""
     private var logHandle: FileHandle?
     private var stopping = false
+    private var generation = 0
 
     func matches(settings: MinerSettings, cores: Int) -> Bool {
         let settings = settings.sanitized()
@@ -56,12 +57,13 @@ final class MinerProcess {
         let errors = Pipe()
         child.standardOutput = output
         child.standardError = errors
+        generation += 1
+        let spawnedGeneration = generation
         child.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
-                self?.handleExit(proc)
+                self?.handleExit(proc, generation: spawnedGeneration)
             }
         }
-
         do {
             try child.run()
         } catch {
@@ -74,6 +76,7 @@ final class MinerProcess {
         isRunning = true
         isPaused = false
         intentional = false
+        stopping = false
         hashrate = nil
         lastErrorLine = nil
         stdoutBuffer = ""
@@ -82,13 +85,13 @@ final class MinerProcess {
         launchedAddress = settings.address
         launchedPool = settings.pool
         launchedCores = cores
-        observe(output.fileHandleForReading, isError: false)
-        observe(errors.fileHandleForReading, isError: true)
+        observe(output.fileHandleForReading, isError: false, generation: spawnedGeneration, child: child)
+        observe(errors.fileHandleForReading, isError: true, generation: spawnedGeneration, child: child)
         return nil
     }
 
     func pause() {
-        guard !isPaused, let process, process.isRunning else { return }
+        guard !stopping, !isPaused, let process, process.isRunning else { return }
         if kill(process.processIdentifier, SIGSTOP) == 0 {
             isPaused = true
             hashrate = nil
@@ -96,52 +99,89 @@ final class MinerProcess {
     }
 
     func resume() {
-        guard isPaused, let process, process.isRunning else { return }
+        guard !stopping, isPaused, let process, process.isRunning else { return }
         if kill(process.processIdentifier, SIGCONT) == 0 {
             isPaused = false
         }
     }
 
     func stop() {
-        guard let process else {
+        guard let child = process else {
             cleanup()
             return
         }
-        if stopping { return }
-        stopping = true
-        intentional = true
-        if isPaused {
-            kill(process.processIdentifier, SIGCONT)
-            isPaused = false
+        beginStop(child)
+    }
+
+    /// SIGTERM, then SIGKILL if needed, without returning until the child is gone.
+    /// Quit calls this on the main thread, so it uses waitpid instead of the run loop.
+    func stopAndWait() {
+        guard let child = process else {
+            cleanup()
+            return
         }
-        if process.isRunning {
-            let pid = process.processIdentifier
-            process.terminate()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                if kill(pid, 0) == 0 {
-                    kill(pid, SIGKILL)
-                }
+        let pid = child.processIdentifier
+        beginStop(child)
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline, !hasExited(pid) {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if !hasExited(pid) {
+            kill(pid, SIGKILL)
+            let killDeadline = Date().addingTimeInterval(0.5)
+            while Date() < killDeadline, !hasExited(pid) {
+                Thread.sleep(forTimeInterval: 0.02)
             }
-        } else {
+        }
+        if process === child {
             cleanup()
         }
     }
 
-    private func observe(_ handle: FileHandle, isError: Bool) {
-        handle.readabilityHandler = { [weak self] handle in
+    private func beginStop(_ child: Process) {
+        if stopping { return }
+        stopping = true
+        intentional = true
+        let pid = child.processIdentifier
+        if isPaused {
+            kill(pid, SIGCONT)
+            isPaused = false
+        }
+        guard child.isRunning else {
+            cleanup()
+            return
+        }
+        child.terminate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.process === child, child.isRunning else { return }
+            kill(pid, SIGKILL)
+        }
+    }
+
+    private func hasExited(_ pid: pid_t) -> Bool {
+        var status: Int32 = 0
+        let result = waitpid(pid, &status, WNOHANG)
+        if result == pid { return true }
+        return result == -1 && errno == ECHILD
+    }
+
+    private func observe(_ handle: FileHandle, isError: Bool, generation: Int, child: Process) {
+        handle.readabilityHandler = { [weak self, weak child] handle in
             let data = handle.availableData
             if data.isEmpty {
+                if child?.isRunning == true { return }
                 handle.readabilityHandler = nil
                 return
             }
             guard let text = String(data: data, encoding: .utf8) else { return }
             DispatchQueue.main.async {
-                self?.append(text, isError: isError)
+                self?.append(text, isError: isError, generation: generation)
             }
         }
     }
 
-    private func append(_ chunk: String, isError: Bool) {
+    private func append(_ chunk: String, isError: Bool, generation: Int) {
+        guard generation == self.generation, process != nil else { return }
         if isError {
             stderrBuffer += chunk
         } else {
@@ -161,17 +201,27 @@ final class MinerProcess {
                 logHandle.seekToEndOfFile()
                 logHandle.write(Data((line + "\n").utf8))
             }
-            if let rate = parseHashrate(from: line) {
-                hashrate = formatHashrate(rate)
-            } else if isError {
+            if let sample = parseSpeed(from: line) {
+                switch sample {
+                case .rate(let hashes):
+                    hashrate = formatHashrate(hashes)
+                case .unavailable:
+                    hashrate = nil
+                }
+            } else if isError || looksLikeMinerError(line) {
                 lastErrorLine = clipMinerLine(line)
             }
         }
         onChange?()
     }
 
-    private func handleExit(_ proc: Process) {
-        guard proc === process else { return }
+    private func looksLikeMinerError(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        return lower.contains("error") || lower.contains("failed")
+    }
+
+    private func handleExit(_ proc: Process, generation: Int) {
+        guard generation == self.generation, proc === process else { return }
         let status = proc.terminationStatus
         let errorLine = lastErrorLine
         let wasIntentional = intentional

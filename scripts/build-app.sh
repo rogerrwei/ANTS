@@ -12,6 +12,7 @@ cd "$ROOT"
 
 ARCH="$(uname -m)"
 SDK="$(xcrun --show-sdk-path)"
+xcrun swift build -c release
 BIN_PATH="$(xcrun swift build -c release --show-bin-path)"
 
 MODULE_DIR="$BIN_PATH"

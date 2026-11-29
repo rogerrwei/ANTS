@@ -27,5 +27,6 @@ public func miningThreads(cpuPercent: Int, cores: Int) -> Int {
 }
 
 public func batteryResumePercent(floor: Int) -> Int {
-    min(100, floor + ANTSDefaults.batteryHysteresis)
+    let floor = min(ANTSDefaults.batteryMax, max(ANTSDefaults.batteryMin, floor))
+    return min(100, floor + ANTSDefaults.batteryHysteresis)
 }

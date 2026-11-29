@@ -134,8 +134,10 @@ private struct BatteryGate {
 
 private func batteryGate(power: PowerKind, floor: Int, latched: Bool) -> BatteryGate {
     switch power {
-    case .pluggedIn, .noBattery, .unknown:
+    case .pluggedIn, .noBattery:
         return BatteryGate(block: false, latched: false, percent: 0, onBattery: false)
+    case .unknown:
+        return BatteryGate(block: false, latched: latched, percent: 0, onBattery: false)
     case .battery(let percent):
         let percent = min(100, max(0, percent))
         if percent <= floor {

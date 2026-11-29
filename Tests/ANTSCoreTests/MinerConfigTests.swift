@@ -49,6 +49,9 @@ final class MinerConfigTests: XCTestCase {
         XCTAssertEqual(parsePool("pool.supportxmr.com:443")?.tls, true)
         XCTAssertEqual(parsePool("pool.supportxmr.com:3333")?.tls, false)
         XCTAssertEqual(parsePool("stratum+tcp://pool.supportxmr.com:5555")?.url, "pool.supportxmr.com:5555")
+        XCTAssertEqual(parsePool("stratum+tcp://pool.supportxmr.com:443")?.tls, false)
+        XCTAssertEqual(parsePool("pool.supportxmr.com:9000")?.tls, true)
+        XCTAssertNil(parsePool("pool.example.com\n:3333"))
         XCTAssertNil(parsePool("pool.supportxmr.com:443; rm -rf /"))
         XCTAssertNil(parsePool("host"))
         XCTAssertNil(parsePool("bad host:3333"))
@@ -58,6 +61,15 @@ final class MinerConfigTests: XCTestCase {
     func testHashrateParsing() {
         let line = "[2026-01-01 00:00:00.000]  miner    speed 10s/60s/15m 1500.5 1480.0 n/a H/s max 1600.0 H/s"
         XCTAssertEqual(parseHashrate(from: line), 1500.5)
+        XCTAssertEqual(
+            parseSpeed(from: "speed 10s/60s/15m n/a n/a n/a H/s max n/a H/s"),
+            .unavailable
+        )
+        XCTAssertEqual(
+            parseSpeed(from: "speed 10s/60s/15m 1.50 1.48 1.47 MH/s max 1.60 MH/s"),
+            .rate(1_500_000)
+        )
+        XCTAssertNil(parseHashrate(from: "speed 10s/60s/15m n/a 10.0 n/a H/s"))
         XCTAssertEqual(formatHashrate(1500.5), "1.50 kH/s")
         XCTAssertEqual(formatHashrate(400), "400 H/s")
         XCTAssertEqual(formatHashrate(1.2), "1.2 H/s")

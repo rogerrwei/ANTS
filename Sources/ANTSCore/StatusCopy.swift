@@ -1,5 +1,5 @@
 public enum StatusCopy {
-    public static func line(decision: Decision, floor: Int, hashrate: String?) -> String {
+    public static func line(decision: Decision, floor: Int, hashrate: String?, onlyWhenAway: Bool) -> String {
         switch decision.reason {
         case .off:
             return "Off."
@@ -15,6 +15,9 @@ public enum StatusCopy {
             return "Paused. This Mac is too hot."
         case .battery(let percent):
             let resume = batteryResumePercent(floor: floor)
+            if onlyWhenAway {
+                return "Paused. Battery is \(percent)%. The hold clears on power, or at \(resume)%."
+            }
             return "Paused. Battery is \(percent)%. It starts again on power, or at \(resume)%."
         case .away(let idle):
             if idle < 5 {

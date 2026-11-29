@@ -19,6 +19,7 @@ public func parsePool(_ raw: String) -> PoolEndpoint? {
     guard !text.isEmpty else { return nil }
 
     var tlsFromPrefix = false
+    var plainTCP = false
     let lower = text.lowercased()
     let sslPrefixes = ["stratum+ssl://", "stratum+tls://", "ssl://", "tls://"]
     for prefix in sslPrefixes where lower.hasPrefix(prefix) {
@@ -27,6 +28,7 @@ public func parsePool(_ raw: String) -> PoolEndpoint? {
         break
     }
     if text.lowercased().hasPrefix("stratum+tcp://") {
+        plainTCP = true
         text = String(text.dropFirst("stratum+tcp://".count))
     }
 
@@ -34,9 +36,11 @@ public func parsePool(_ raw: String) -> PoolEndpoint? {
     let host = String(text[..<colon])
     let portText = String(text[text.index(after: colon)...])
     guard let port = Int(portText), (1...65535).contains(port) else { return nil }
-    guard host.range(of: #"^[A-Za-z0-9.-]{1,253}$"#, options: .regularExpression) != nil else { return nil }
+    guard let match = host.range(of: #"\A[A-Za-z0-9.-]{1,253}\z"#, options: .regularExpression),
+          match == host.startIndex..<host.endIndex
+    else { return nil }
     guard !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else { return nil }
 
-    let tls = tlsFromPrefix || port == 443 || port == 9000
+    let tls = !plainTCP && (tlsFromPrefix || port == 443 || port == 9000)
     return PoolEndpoint(host: host, port: port, tls: tls)
 }
