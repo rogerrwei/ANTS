@@ -87,7 +87,7 @@ struct PopoverView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                field(title: "Address", text: $model.addressDraft, prompt: "4… or 8…")
+                addressField
                 field(title: "Pool", text: $model.poolDraft, prompt: ANTSDefaults.pool)
             }
 
@@ -142,6 +142,26 @@ struct PopoverView: View {
         }
     }
 
+    private var addressField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Address")
+                    .font(.subheadline)
+                Spacer(minLength: 8)
+                Button("Paste", action: pasteAddress)
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+            }
+            TextField("", text: $model.addressDraft, prompt: Text("4… or 8…"))
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12, design: .monospaced))
+                .onSubmit {
+                    model.commitDrafts()
+                    model.tick()
+                }
+        }
+    }
+
     private func field(title: String, text: Binding<String>, prompt: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -154,6 +174,15 @@ struct PopoverView: View {
                     model.tick()
                 }
         }
+    }
+
+    private func pasteAddress() {
+        guard let raw = NSPasteboard.general.string(forType: .string) else { return }
+        let address = normalizeAddress(raw)
+        guard !address.isEmpty else { return }
+        model.addressDraft = address
+        model.commitDrafts()
+        model.tick()
     }
 
     private func copyInstallCommand() {
