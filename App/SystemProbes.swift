@@ -45,8 +45,8 @@ enum SystemProbes {
         for item in list {
             guard let raw = IOPSGetPowerSourceDescription(snapshot, item)?.takeUnretainedValue() as? [String: Any] else { continue }
             let current = integer(raw, kIOPSCurrentCapacityKey as String) ?? 0
-            let max = integer(raw, kIOPSMaxCapacityKey as String) ?? 100
-            let percent = max > 0 ? Int((Double(current) / Double(max) * 100).rounded()) : current
+            let capacity = integer(raw, kIOPSMaxCapacityKey as String) ?? 100
+            let percent = capacity > 0 ? Int((Double(current) / Double(capacity) * 100).rounded()) : current
             sources.append(Source(
                 type: raw[kIOPSTypeKey as String] as? String ?? "",
                 state: raw[kIOPSPowerSourceStateKey as String] as? String ?? "",
